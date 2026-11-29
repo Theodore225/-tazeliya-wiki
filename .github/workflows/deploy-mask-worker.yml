@@ -6,6 +6,9 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: mask-worker
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -19,16 +22,52 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Build Worker for the configured D1 database
+      - name: Find or create the Mask database
+        id: d1
+        shell: bash
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_D1_DATABASE_ID: ${{ vars.CLOUDFLARE_D1_DATABASE_ID }}
           CLOUDFLARE_MASK_ATTACH_DOMAIN: ${{ vars.CLOUDFLARE_MASK_ATTACH_DOMAIN }}
         run: |
-          if ! [[ "$CLOUDFLARE_D1_DATABASE_ID" =~ ^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12}$ ]] || [[ "$CLOUDFLARE_D1_DATABASE_ID" == 00000000-0000-4000-8000-000000000000 ]]; then
-            echo 'Set the repository variable CLOUDFLARE_D1_DATABASE_ID to the Cloudflare D1 database UUID.' >&2
+          if [[ -z "$CLOUDFLARE_API_TOKEN" || -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            echo 'Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID as repository secrets.' >&2
             exit 1
           fi
-          pnpm build
+
+          find_database() {
+            pnpm exec wrangler d1 list --json | jq -r '.[] | select(.name == "tazeliya-mask") | .uuid'
+          }
+
+          database_id=$(find_database)
+          if [[ -n "$CLOUDFLARE_D1_DATABASE_ID" && "$database_id" != "$CLOUDFLARE_D1_DATABASE_ID" ]]; then
+            echo 'The configured database ID does not match tazeliya-mask in this account.' >&2
+            exit 1
+          fi
+          if [[ -z "$database_id" ]]; then
+            if [[ "$CLOUDFLARE_MASK_ATTACH_DOMAIN" == true ]]; then
+              echo 'Deploy and verify a preview before attaching the domain.' >&2
+              exit 1
+            fi
+            pnpm exec wrangler d1 create tazeliya-mask
+            database_id=$(find_database)
+          fi
+          if ! [[ "$database_id" =~ ^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12}$ ]]; then
+            echo 'The Mask database did not return a valid UUID.' >&2
+            exit 1
+          fi
+          echo "id=$database_id" >> "$GITHUB_OUTPUT"
+      - name: Build Worker
+        env:
+          CLOUDFLARE_D1_DATABASE_ID: ${{ steps.d1.outputs.id }}
+          CLOUDFLARE_MASK_ATTACH_DOMAIN: ${{ vars.CLOUDFLARE_MASK_ATTACH_DOMAIN }}
+        run: pnpm build
+      - name: Apply database migrations
+        run: pnpm exec wrangler d1 migrations apply DB --remote --config dist/server/wrangler.json
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - run: pnpm exec wrangler deploy --config dist/server/wrangler.json
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

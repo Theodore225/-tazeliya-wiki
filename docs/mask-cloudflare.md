@@ -20,15 +20,13 @@
 ```bash
 export CLOUDFLARE_D1_DATABASE_ID='替换为数据库 UUID'
 CLOUDFLARE_MASK_ATTACH_DOMAIN=false pnpm build
-pnpm exec wrangler d1 execute DB --remote --config dist/server/wrangler.json --file drizzle/0000_real_surge.sql
-pnpm exec wrangler d1 execute DB --remote --config dist/server/wrangler.json --file drizzle/0001_wandering_drax.sql
-pnpm exec wrangler d1 execute DB --remote --config dist/server/wrangler.json --file drizzle/0002_young_spirit.sql
+pnpm exec wrangler d1 migrations apply DB --remote --config dist/server/wrangler.json
 pnpm exec wrangler deploy --config dist/server/wrangler.json
 pnpm exec wrangler secret put MASK_ADMIN_PASSWORD --config dist/server/wrangler.json
 pnpm exec wrangler secret put MASK_ADMIN_SECRET --config dist/server/wrangler.json
 ```
 
-使用 GitHub Actions 时，将 `CLOUDFLARE_API_TOKEN` 和 `CLOUDFLARE_ACCOUNT_ID` 存入仓库的 Actions Secrets，数据库 UUID 存入 Actions Variables 的 `CLOUDFLARE_D1_DATABASE_ID`。完成首次上线验证后，将 `CLOUDFLARE_MASK_ATTACH_DOMAIN=true` 存入 Actions Variables，再运行部署工作流。正式切换后的后续部署沿用这个变量。
+使用 GitHub Actions 时，将 `CLOUDFLARE_API_TOKEN` 和 `CLOUDFLARE_ACCOUNT_ID` 存入仓库的 Actions Secrets，然后运行 **Deploy Mask Worker**。工作流会创建或复用 `tazeliya-mask` 数据库并应用结构迁移。已有数据库可在 Actions Variables 中设置 `CLOUDFLARE_D1_DATABASE_ID` 以核对目标。旧站数据的导入是单独的步骤。完成首次上线验证后，将 `CLOUDFLARE_MASK_ATTACH_DOMAIN=true` 存入 Actions Variables，再运行部署工作流。正式切换后的后续部署沿用这个变量。
 
 ## 请求额度优化
 

@@ -36,6 +36,8 @@ const localBindingConfig = {
           database_name: standaloneD1DatabaseId ? "tazeliya-mask" : "site-creator-d1",
           database_id:
             standaloneD1DatabaseId ?? SITE_CREATOR_PLACEHOLDER_DATABASE_ID,
+          // Wrangler resolves this from the generated dist/server config.
+          ...(standaloneD1DatabaseId ? { migrations_dir: "../../drizzle" } : {}),
         },
       ]
     : [],
