@@ -1,5 +1,27 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "entries": []
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1795951204857,
+      "tag": "0000_real_surge",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1795952329317,
+      "tag": "0001_wandering_drax",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1795954291035,
+      "tag": "0002_young_spirit",
+      "breakpoints": true
+    }
+  ]
 }

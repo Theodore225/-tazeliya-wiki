@@ -1,4 +1,8 @@
-// Intentionally empty by default.
-// Add Drizzle tables here when the site actually needs a database.
-// See examples/d1/db/schema.ts for an opt-in example.
-export {};
+import {sqliteTable,text,integer,index,primaryKey,uniqueIndex} from 'drizzle-orm/sqlite-core';
+export const maskMembers=sqliteTable('mask_members',{id:text('id').primaryKey(),groupId:text('group_id').notNull(),alias:text('alias').notNull().unique(),tokenHash:text('token_hash').notNull().unique(),status:text('status').notNull().default('pending'),createdAt:integer('created_at').notNull(),reviewedAt:integer('reviewed_at')},t=>[index('mask_group_idx').on(t.groupId)]);
+export const maskRooms=sqliteTable('mask_rooms',{id:text('id').primaryKey(),title:text('title').notNull(),description:text('description').notNull(),status:text('status').notNull().default('open'),deletedAt:integer('deleted_at'),hidden:integer('hidden',{mode:'boolean'}).notNull().default(false),createdAt:integer('created_at').notNull()});
+export const maskMessages=sqliteTable('mask_messages',{id:integer('id').primaryKey({autoIncrement:true}),roomId:text('room_id').notNull().references(()=>maskRooms.id),memberId:text('member_id').notNull().references(()=>maskMembers.id),alias:text('alias').notNull(),body:text('body').notNull(),replyTo:integer('reply_to'),mentions:text('mentions').notNull().default('[]'),createdAt:integer('created_at').notNull()},t=>[index('mask_room_cursor').on(t.roomId,t.id),index('mask_sender_time').on(t.memberId,t.createdAt)]);
+export const maskAdmins=sqliteTable('mask_admins',{email:text('email').primaryKey(),createdAt:integer('created_at').notNull()});
+export const maskAudit=sqliteTable('mask_audit',{id:text('id').primaryKey(),actor:text('actor').notNull(),action:text('action').notNull(),target:text('target').notNull(),createdAt:integer('created_at').notNull()});
+
+export const maskRoomIdentities=sqliteTable('mask_room_identities',{roomId:text('room_id').notNull().references(()=>maskRooms.id),memberId:text('member_id').notNull().references(()=>maskMembers.id),alias:text('alias').notNull(),createdAt:integer('created_at').notNull()},t=>[primaryKey({columns:[t.roomId,t.memberId]}),uniqueIndex('mask_room_alias').on(t.roomId,t.alias)]);
