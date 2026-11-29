@@ -85,6 +85,12 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Switch the Mask hostname from the legacy CNAME
+        if: env.CLOUDFLARE_MASK_ATTACH_DOMAIN == 'true'
+        run: node scripts/mask-attach-domain.mjs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Deploy Cloudflare Worker
         run: bash scripts/mask-wrangler.sh deploy --config dist/server/wrangler.json
         env:

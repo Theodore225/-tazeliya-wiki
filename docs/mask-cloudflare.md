@@ -12,7 +12,7 @@
    - `MASK_ADMIN_PASSWORD` 至少 12 位，建议由密码管理器生成 20 位以上的口令。
    - `MASK_ADMIN_SECRET` 使用至少 32 位的独立随机值。
 5. 在 `workers.dev` 地址验证 `/mask`、管理员登录以及 D1 读写。切换前核对旧站是否有新增记录，并同步最新数据。
-6. 在 Cloudflare 中确认 `tazeliyawiki.com` 区域可以绑定 Worker 自定义域名，记录 `mask` 的现有 DNS 值用于回滚。现有 CNAME 若与自定义域名冲突，在切换窗口内处理该条记录。
+6. 在 Cloudflare 中确认 `tazeliyawiki.com` 区域可以绑定 Worker 自定义域名。GitHub 工作流首次切换时使用该区域的 **Zone Read** 和 **DNS Write** 权限，精确匹配 `mask.tazeliyawiki.com` 指向旧平台的 CNAME。若绑定失败，工作流检查最终状态并在原记录已移除时恢复它。
 7. 将 `CLOUDFLARE_MASK_ATTACH_DOMAIN` 设为 `true`，重新构建并部署。部署会绑定 `mask.tazeliyawiki.com` 并关闭临时地址。验证正式地址的页面、发言和大陆网络访问后，再停用旧站绑定。
 
 示例命令（不要把真实 Secret 写入仓库或命令历史）：
