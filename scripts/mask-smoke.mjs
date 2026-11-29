@@ -7,29 +7,33 @@ if (!/^(?:mask\.tazeliyawiki\.com|tazeliya-mask\.[a-z0-9-]+\.workers\.dev)$/.tes
 }
 const origin = `https://${host}`;
 
-async function request(path, options, expected = 200) {
-  for (let attempt = 0; attempt < 8; attempt++) {
+async function request(path, options, expected = 200, requireNewBackend = false) {
+  const attempts = requireNewBackend ? 45 : 8;
+  for (let attempt = 0; attempt < attempts; attempt++) {
     try {
       const response = await fetch(origin + path, {
         ...options, redirect: 'error', signal: AbortSignal.timeout(8_000),
       });
-      if (response.status === expected) return response;
+      const backendReady = !requireNewBackend || response.headers.get('x-mask-backend') === 'cloudflare-d1';
+      if (response.status === expected && backendReady) return response;
       await response.body?.cancel();
-      if (![404, 502, 503, 504, 525, 526].includes(response.status) || attempt === 7) {
+      if (response.status === expected && !backendReady) {
+        if (attempt === attempts - 1) throw Error('DNS still resolves to the previous Mask backend.');
+      } else if (![404, 502, 503, 504, 525, 526].includes(response.status) || attempt === attempts - 1) {
         throw Error(`${path} returned HTTP ${response.status}; expected ${expected}.`);
       }
     } catch (error) {
-      if (attempt === 7 || (error.name !== 'TimeoutError' && error.message !== 'fetch failed')) throw error;
+      if (attempt === attempts - 1 || (error.name !== 'TimeoutError' && error.message !== 'fetch failed')) throw error;
     }
     await delay(7_000);
   }
   throw Error(`${path} never became ready.`);
 }
 
+const self = await request('/api/mask/self', {}, 200, true);
+assert.equal((await self.json()).admin, false);
 const page = await request('/mask');
 assert.match(await page.text(), /THE MASQUERADE/);
-const self = await request('/api/mask/self');
-assert.equal((await self.json()).admin, false);
 await (await request('/api/mask/admin/members', {}, 403)).body?.cancel();
 console.log('The Mask page and public API responded. Anonymous visitors cannot access administrator records.');
 

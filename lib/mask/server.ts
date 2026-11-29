@@ -40,7 +40,7 @@ export async function maskApi(req:Request,env:Env){
    return json({ok:true},200,{'Set-Cookie':`mask_admin_session=${token}; HttpOnly; Secure; SameSite=Strict; Path=/api/mask; Max-Age=43200`});
   }
   if(path[0]==='auth'&&path[1]==='logout'&&method==='POST')return json({ok:true},200,{'Set-Cookie':'mask_admin_session=; HttpOnly; Secure; SameSite=Strict; Path=/api/mask; Max-Age=0'});
-  if(path[0]==='self'&&method==='GET')return json({admin,owner,signed,member:member?{alias:member.alias,status:member.status}:null});
+  if(path[0]==='self'&&method==='GET')return json({admin,owner,signed,member:member?{alias:member.alias,status:member.status}:null},200,{'X-Mask-Backend':'cloudflare-d1'});
   if(path[0]==='apply'&&method==='POST'){
    if(member&&['pending','approved'].includes(member.status))return json({error:'本机已有申请'},409);
    const body=await req.text();if(body.length>4000)return json({error:'申请过长'},413);const data=JSON.parse(body);
