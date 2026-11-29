@@ -1,9 +1,10 @@
-const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),ts=require('typescript');
+const {test,before}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),ts=require('typescript');
 require.extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,f);
 const {DatabaseSync}=require('node:sqlite');const {maskApi}=require('../lib/mask/server.ts'),rules=require('../lib/mask/rules.ts');
-function setup(){const sqlite=new DatabaseSync(':memory:');for(const file of fs.readdirSync('drizzle').filter(x=>x.endsWith('.sql')).sort())sqlite.exec(fs.readFileSync('drizzle/'+file,'utf8'));const db={prepare(sql){let args=[];const op={bind(...v){args=v;return op},async first(){return sqlite.prepare(sql).get(...args)||null},async all(){return{results:sqlite.prepare(sql).all(...args)}},async run(){const r=sqlite.prepare(sql).run(...args);return{meta:{changes:Number(r.changes)}}}};return op},async batch(statements){sqlite.exec('BEGIN');try{const results=[];for(const s of statements)results.push(await s.run());sqlite.exec('COMMIT');return results}catch(e){sqlite.exec('ROLLBACK');throw e}}};return{sqlite,env:{DB:db,MASK_OWNER_EMAIL:'owner@example.test'}}}
-const admin={'oai-authenticated-user-id':'owner','oai-authenticated-user-email':'owner@example.test'};
+function setup(){const sqlite=new DatabaseSync(':memory:');for(const file of fs.readdirSync('drizzle').filter(x=>x.endsWith('.sql')).sort())sqlite.exec(fs.readFileSync('drizzle/'+file,'utf8'));const db={prepare(sql){let args=[];const op={bind(...v){args=v;return op},async first(){return sqlite.prepare(sql).get(...args)||null},async all(){return{results:sqlite.prepare(sql).all(...args)}},async run(){const r=sqlite.prepare(sql).run(...args);return{meta:{changes:Number(r.changes)}}}};return op},async batch(statements){sqlite.exec('BEGIN');try{const results=[];for(const s of statements)results.push(await s.run());sqlite.exec('COMMIT');return results}catch(e){sqlite.exec('ROLLBACK');throw e}}};return{sqlite,env:{DB:db,MASK_ADMIN_PASSWORD:'a-strong-test-password',MASK_ADMIN_SECRET:'0123456789abcdef0123456789abcdef'}}}
+let admin;
 function request(path,data,headers={}){return new Request('https://example.test/api/mask/'+path,{method:data?'POST':'GET',headers:{...(data?{'Content-Type':'application/json',origin:'https://example.test'}:{}),...headers},body:data?JSON.stringify(data):undefined})}
+before(async()=>{const{sqlite,env}=setup();try{const response=await maskApi(request('auth/login',{password:env.MASK_ADMIN_PASSWORD}),env);admin={cookie:response.headers.get('set-cookie').split(';')[0]};}finally{sqlite.close()}});
 test('reviewers see group IDs only; approved anonymous messaging, archives, close/reopen and revocation enforce permissions',async()=>{
  const {sqlite,env}=setup();try{
  let r=await maskApi(request('apply',{groupId:'群成员225',alias:'星雾旅人'}),env);assert.equal(r.status,201);const cookie=r.headers.get('set-cookie');assert(cookie.includes('HttpOnly')&&cookie.includes('Secure'));const session={cookie:cookie.split(';')[0]};
@@ -27,10 +28,10 @@ test('forged origins, duplicate identities and aliases, invalid input and unappr
  assert.equal((await maskApi(request('apply',{groupId:'a',alias:'旅人A'}),env)).status,201);
  assert.equal((await maskApi(request('apply',{groupId:'a',alias:'旅人B'}),env)).status,409);
  assert.equal((await maskApi(request('apply',{groupId:'b',alias:'旅人A'}),env)).status,409);
- assert.equal((await maskApi(request('admin/rooms',{title:'fake'},{'oai-authenticated-user-email':'owner@example.test'}),env)).status,403);
- await maskApi(request('admin/admins',{email:'reviewer@example.test'},admin),env);const reviewer={'oai-authenticated-user-id':'reviewer','oai-authenticated-user-email':'reviewer@example.test'};
- assert.equal((await maskApi(request('admin/members',undefined,reviewer),env)).status,200);assert.equal((await maskApi(request('admin/admins',{email:'fake@example.test'},reviewer),env)).status,403);
- await maskApi(request('admin/admins',{email:'reviewer@example.test',remove:true},admin),env);assert.equal((await maskApi(request('admin/members',undefined,reviewer),env)).status,403);
+ assert.equal((await maskApi(request('admin/rooms',{title:'fake'},{cookie:'mask_admin_session=9999999999.'+'0'.repeat(64)}),env)).status,403);
+ assert.equal((await maskApi(request('auth/login',{password:'wrong-password'}),env)).status,401);
+ const login=await maskApi(request('auth/login',{password:env.MASK_ADMIN_PASSWORD}),env);assert.equal(login.status,200);assert(login.headers.get('set-cookie').includes('HttpOnly'));
+ const logout=await maskApi(request('auth/logout',{},admin),env);assert.equal(logout.status,200);assert(logout.headers.get('set-cookie').includes('Max-Age=0'));
  }finally{sqlite.close()}});
 test('random aliases are usable and review projection never includes private alias or token fields',()=>{for(let i=0;i<500;i++){const alias=rules.randomAlias();assert(rules.aliasName(alias));assert([...alias].length>=2&&[...alias].length<=5,'random aliases must be 2–5 characters');assert(!/\p{Number}/u.test(alias),'random aliases must not contain any numeric characters');}assert.deepEqual(Object.keys(rules.reviewProjection({id:'1',group_id:'g',alias:'hidden',token_hash:'hidden'})).sort(),['id','groupId','status','createdAt','reviewedAt'].sort());});
 test('default masks can change, while every theme locks its own alias and ignores message-supplied aliases',async()=>{

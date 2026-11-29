@@ -1,21 +1,28 @@
 import {extractMentions} from './message';
 import {field,aliasName,randomAlias,reviewProjection} from './rules';
-type Env={DB?:D1Database;MASK_OWNER_EMAIL?:string};
+type Env={DB?:D1Database;MASK_ADMIN_PASSWORD?:string;MASK_ADMIN_SECRET?:string};
 type Member={id:string;group_id:string;alias:string;status:string;created_at:number};
 const json=(v:unknown,status=200,headers:Record<string,string>={})=>new Response(JSON.stringify(v),{status,headers:{'Content-Type':'application/json;charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers}});
 const hash=async(s:string)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))).map(x=>x.toString(16).padStart(2,'0')).join('');
+const bytes=(value:string)=>new TextEncoder().encode(value);
+const hex=(value:ArrayBuffer)=>Array.from(new Uint8Array(value)).map(x=>x.toString(16).padStart(2,'0')).join('');
+const unhex=(value:string)=>new Uint8Array(value.match(/../g)?.map(x=>Number.parseInt(x,16))??[]);
+async function hmac(secret:string,value:string){const key=await crypto.subtle.importKey('raw',bytes(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);return hex(await crypto.subtle.sign('HMAC',key,bytes(value)));}
+async function hmacMatches(secret:string,value:string,signature:string){if(!/^[a-f0-9]{64}$/.test(signature))return false;const key=await crypto.subtle.importKey('raw',bytes(secret),{name:'HMAC',hash:'SHA-256'},false,['verify']);return crypto.subtle.verify('HMAC',key,unhex(signature),bytes(value));}
+async function adminSession(req:Request,env:Env){
+ const value=req.headers.get('cookie')?.match(/(?:^|;\s*)mask_admin_session=(\d{10})\.([a-f0-9]{64})(?:;|$)/);
+ if(!value||!env.MASK_ADMIN_SECRET||Number(value[1])*1000<Date.now())return false;
+ return hmacMatches(env.MASK_ADMIN_SECRET,value[1],value[2]);
+}
 export async function maskApi(req:Request,env:Env){
  const db=env.DB;if(!db)return json({error:'假面暂未连接存储，请稍后再试'},503);
  const url=new URL(req.url),path=url.pathname.slice('/api/mask'.length).split('/').filter(Boolean),method=req.method;
  const read=(sql:string,...args:unknown[])=>db.prepare(sql).bind(...args);
- const email=(req.headers.get('oai-authenticated-user-email')||'').toLowerCase();
- const signed=!!req.headers.get('oai-authenticated-user-id');
- const owner=signed&&!!env.MASK_OWNER_EMAIL&&email===env.MASK_OWNER_EMAIL.toLowerCase();
- const admin=owner||!!(signed&&email&&await read('SELECT email FROM mask_admins WHERE email=?',email).first());
+ const admin=await adminSession(req,env),owner=admin,signed=admin;
  const raw=req.headers.get('cookie')?.match(/(?:^|;\s*)mask_session=([a-f0-9]{64})(?:;|$)/)?.[1];
  const member=raw?await read('SELECT id,group_id,alias,status,created_at FROM mask_members WHERE token_hash=?',await hash(raw)).first<Member>():null;
  const approved=member?.status==='approved';
- const audit=(action:string,target:string)=>read('INSERT INTO mask_audit(id,actor,action,target,created_at) VALUES(?,?,?,?,?)',crypto.randomUUID(),email,action,target,Date.now());
+ const audit=(action:string,target:string)=>read('INSERT INTO mask_audit(id,actor,action,target,created_at) VALUES(?,?,?,?,?)',crypto.randomUUID(),'site-admin',action,target,Date.now());
  try{
   if(!['GET','POST'].includes(method))return json({error:'不支持此操作'},405);
   if(method==='POST'){
@@ -24,6 +31,15 @@ export async function maskApi(req:Request,env:Env){
    if(Number(req.headers.get('content-length')||0)>12000)return json({error:'请求过大'},413);
   }
   if(path[0]==='messages'&&method==='GET'&&url.searchParams.has('export'))return json({error:'Log仅限管理员在后台导出'},403);
+  if(path[0]==='auth'&&path[1]==='login'&&method==='POST'){
+   if(!env.MASK_ADMIN_PASSWORD||env.MASK_ADMIN_PASSWORD.length<12||!env.MASK_ADMIN_SECRET||env.MASK_ADMIN_SECRET.length<32)return json({error:'管理员登录尚未完成安全配置'},503);
+   const data=await req.json() as Record<string,unknown>,password=typeof data.password==='string'?data.password:'';
+   const signature=await hmac(env.MASK_ADMIN_SECRET,env.MASK_ADMIN_PASSWORD);
+   if(!await hmacMatches(env.MASK_ADMIN_SECRET,password,signature))return json({error:'管理员口令不正确'},401);
+   const expires=Math.floor(Date.now()/1000)+43200,token=`${expires}.${await hmac(env.MASK_ADMIN_SECRET,String(expires))}`;
+   return json({ok:true},200,{'Set-Cookie':`mask_admin_session=${token}; HttpOnly; Secure; SameSite=Strict; Path=/api/mask; Max-Age=43200`});
+  }
+  if(path[0]==='auth'&&path[1]==='logout'&&method==='POST')return json({ok:true},200,{'Set-Cookie':'mask_admin_session=; HttpOnly; Secure; SameSite=Strict; Path=/api/mask; Max-Age=0'});
   if(path[0]==='self'&&method==='GET')return json({admin,owner,signed,member:member?{alias:member.alias,status:member.status}:null});
   if(path[0]==='apply'&&method==='POST'){
    if(member&&['pending','approved'].includes(member.status))return json({error:'本机已有申请'},409);
@@ -66,10 +82,7 @@ export async function maskApi(req:Request,env:Env){
    if(path[1]==='members'&&method==='GET'){const rows=await read('SELECT id,group_id,status,created_at,reviewed_at FROM mask_members ORDER BY created_at DESC LIMIT 300').all();return json({members:rows.results.map(reviewProjection)});}
    if(path[1]==='review'&&method==='POST'){const data=await req.json() as Record<string,unknown>,id=field(data.id,80,'申请编号');if(!['approved','rejected','revoked'].includes(String(data.status)))return json({error:'审核状态无效'},400);await db.batch([read('UPDATE mask_members SET status=?,reviewed_at=? WHERE id=?',data.status,Date.now(),id),audit('review:'+data.status,id)]);return json({ok:true});}
    if(path[1]==='admins'){
-    if(!owner)return json({error:'仅站长可配置管理员'},403);
-    if(method==='GET')return json({admins:(await read('SELECT email FROM mask_admins ORDER BY email').all()).results});
-    const data=await req.json() as Record<string,unknown>,target=field(data.email,160,'管理员邮箱').toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(target))throw Error('邮箱格式不正确');
-    await db.batch([data.remove?read('DELETE FROM mask_admins WHERE email=?',target):read('INSERT OR IGNORE INTO mask_admins(email,created_at) VALUES(?,?)',target,Date.now()),audit(data.remove?'remove-admin':'add-admin',target)]);return json({ok:true});
+    return json({error:'管理员已改用站点口令登录'},410);
    }
    if(path[1]==='rooms'){
     if(method==='GET')return json({rooms:(await read('SELECT id,title,description,status,created_at,deleted_at,hidden FROM mask_rooms ORDER BY created_at DESC').all()).results});
