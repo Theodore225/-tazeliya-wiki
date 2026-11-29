@@ -100,7 +100,7 @@ function Scriptorium(){
    <div className={"realm-group history-realm "+(realm==="history"?"active-realm":"")}>
     <button className="realm-group-title" aria-current={realm==="history"?'page':undefined} onClick={()=>{setRealm("history");setSelectedEra(null);setMenu(false)}}><Library size={18}/><span>大陆有旧事</span><ChevronRight size={14}/></button>
    </div>
-   <a className="realm-group-title mask-nav" href="https://arcane-scriptorium-lingbei.compassionategrass8.chatgpt.site/mask"><span aria-hidden="true">◈</span><span>假面</span></a><div className="realm-footer"><span>一页纸，一整个世界。</span><small>THE SCRIPTORIUM</small></div>
+   <a className="realm-group-title mask-nav" href="https://mask.tazeliyawiki.com/mask"><span aria-hidden="true">◈</span><span>假面</span></a><div className="realm-footer"><span>一页纸，一整个世界。</span><small>THE SCRIPTORIUM</small></div>
   </nav>
   <div className="portal-workspace">
    <header className="portal-heading"><div><span className="eyebrow">{realm==="passage"?"YOUR PASSAGE TO TAZERIA":realm==="bestiary"?"CREATURES OF TAZERIA":realm==="characters"?"FIGURES OF TAZERIA":"CHRONICLES OF TAZERIA"}</span><h1>{realm==="passage"?"转生通道":realm==="bestiary"?"大陆幻想种":realm==="characters"?"大陆人物志":"大陆有旧事"}{realm==="passage"&&<span>/ {tab==='edit'?'内容书写':tab==='style'?'样式':'预览'}</span>}</h1></div><p>{realm==="passage"?(tab==='edit'?'将故事写下，让旅程从这里开始。':tab==='style'?'选择纸页、字体与纹样，编织你的风格。':'每一段文字，都有自己的归处。'):realm==="bestiary"?'循着生灵留下的痕迹，阅读塔泽里亚的另一面。':realm==="characters"?'循着旧日姓名，聆听冒险者留下的余响。':'让光点连成旧日，翻阅大陆未曾遗忘的年月。'}</p></header>
