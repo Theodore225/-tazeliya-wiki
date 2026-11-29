@@ -31,13 +31,8 @@ jobs:
           CLOUDFLARE_D1_DATABASE_ID: ${{ vars.CLOUDFLARE_D1_DATABASE_ID }}
           CLOUDFLARE_MASK_ATTACH_DOMAIN: ${{ vars.CLOUDFLARE_MASK_ATTACH_DOMAIN }}
         run: |
-          if [[ -z "$CLOUDFLARE_API_TOKEN" || -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
-            echo 'Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID as repository secrets.' >&2
-            exit 1
-          fi
-
           find_database() {
-            pnpm exec wrangler d1 list --json | jq -r '.[] | select(.name == "tazeliya-mask") | .uuid'
+            bash scripts/mask-wrangler.sh d1 list --json | jq -r '.[] | select(.name == "tazeliya-mask") | .uuid'
           }
 
           database_id=$(find_database)
@@ -50,7 +45,7 @@ jobs:
               echo 'Deploy and verify a preview before attaching the domain.' >&2
               exit 1
             fi
-            pnpm exec wrangler d1 create tazeliya-mask
+            bash scripts/mask-wrangler.sh d1 create tazeliya-mask
             database_id=$(find_database)
           fi
           if ! [[ "$database_id" =~ ^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12}$ ]]; then
@@ -64,11 +59,11 @@ jobs:
           CLOUDFLARE_MASK_ATTACH_DOMAIN: ${{ vars.CLOUDFLARE_MASK_ATTACH_DOMAIN }}
         run: pnpm build
       - name: Apply database migrations
-        run: pnpm exec wrangler d1 migrations apply DB --remote --config dist/server/wrangler.json
+        run: bash scripts/mask-wrangler.sh d1 migrations apply DB --remote --config dist/server/wrangler.json
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      - run: pnpm exec wrangler deploy --config dist/server/wrangler.json
+      - run: bash scripts/mask-wrangler.sh deploy --config dist/server/wrangler.json
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
