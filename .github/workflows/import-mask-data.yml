@@ -1,0 +1,46 @@
+name: Import Mask D1 data
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Prepare an upload or import the uploaded file
+        type: choice
+        options: [prepare, apply]
+        required: true
+      etag:
+        description: MD5 of the private SQL file
+        type: string
+        required: true
+      recipient_key:
+        description: Base64-encoded public key for the upload ticket (prepare only)
+        type: string
+      filename:
+        description: Cloudflare upload filename (apply only)
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mask-worker
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Import through the Cloudflare D1 API
+        run: node scripts/mask-d1-import.mjs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          MASK_IMPORT_OPERATION: ${{ inputs.operation }}
+          MASK_IMPORT_ETAG: ${{ inputs.etag }}
+          MASK_IMPORT_RECIPIENT_KEY: ${{ inputs.recipient_key }}
+          MASK_IMPORT_FILENAME: ${{ inputs.filename }}

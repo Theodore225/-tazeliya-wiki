@@ -28,6 +28,10 @@ pnpm exec wrangler secret put MASK_ADMIN_SECRET --config dist/server/wrangler.js
 
 使用 GitHub Actions 时，将 `CLOUDFLARE_API_TOKEN` 和 `CLOUDFLARE_ACCOUNT_ID` 存入仓库的 Actions Secrets，然后运行 **Deploy Mask Worker**。工作流会创建或复用 `tazeliya-mask` 数据库并应用结构迁移。已有数据库可在 Actions Variables 中设置 `CLOUDFLARE_D1_DATABASE_ID` 以核对目标。旧站数据的导入是单独的步骤。完成首次上线验证后，将 `CLOUDFLARE_MASK_ATTACH_DOMAIN=true` 存入 Actions Variables，再运行部署工作流。正式切换后的后续部署沿用这个变量。
 
+### 通过 GitHub Actions 授权导入私有数据
+
+首次预部署完成后，生成一对临时 RSA 密钥，私钥与 SQL 文件保存在私有环境中。运行 **Import Mask D1 data** 的 `prepare` 操作，传入 SQL 的 MD5 和 Base64 编码的 PEM 公钥。工作流日志会返回 `MASK_D1_UPLOAD_TICKET`，只复制等号后的密文。将密文通过标准输入交给 `node scripts/mask-d1-upload.mjs <私钥文件> <SQL 文件>`。脚本会直接上传到 Cloudflare，并输出文件名和 MD5。把这两项填到工作流的 `apply` 操作，完成后核对行数。GitHub 工作流日志或工作项只使用加密上传凭证和文件元数据。
+
 ## 请求额度优化
 
 - 打开对话时约每 2 秒同步。
