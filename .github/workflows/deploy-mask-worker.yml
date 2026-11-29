@@ -2,6 +2,11 @@ name: Deploy Mask Worker
 
 on:
   workflow_dispatch:
+    inputs:
+      attach_domain:
+        description: Switch mask.tazeliyawiki.com after verifying the preview
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -11,7 +16,10 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_MASK_ATTACH_DOMAIN: ${{ (inputs.attach_domain || vars.CLOUDFLARE_MASK_ATTACH_DOMAIN == 'true') && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -29,7 +37,6 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_D1_DATABASE_ID: ${{ vars.CLOUDFLARE_D1_DATABASE_ID }}
-          CLOUDFLARE_MASK_ATTACH_DOMAIN: ${{ vars.CLOUDFLARE_MASK_ATTACH_DOMAIN }}
         run: |
           find_database() {
             bash scripts/mask-wrangler.sh d1 list --json | jq -r '.[] | select(.name == "tazeliya-mask") | .uuid'
@@ -56,7 +63,6 @@ jobs:
       - name: Build Worker
         env:
           CLOUDFLARE_D1_DATABASE_ID: ${{ steps.d1.outputs.id }}
-          CLOUDFLARE_MASK_ATTACH_DOMAIN: ${{ vars.CLOUDFLARE_MASK_ATTACH_DOMAIN }}
         run: pnpm build
       - name: Apply database migrations
         run: bash scripts/mask-wrangler.sh d1 migrations apply DB --remote --config dist/server/wrangler.json
@@ -64,8 +70,18 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Enable the workers.dev preview
-        if: vars.CLOUDFLARE_MASK_ATTACH_DOMAIN != 'true'
+        if: env.CLOUDFLARE_MASK_ATTACH_DOMAIN != 'true'
+        id: preview
         run: node scripts/mask-preview-subdomain.mjs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Verify administrator secrets before switching the domain
+        if: env.CLOUDFLARE_MASK_ATTACH_DOMAIN == 'true'
+        shell: bash
+        run: |
+          bash scripts/mask-wrangler.sh secret list --format json --config dist/server/wrangler.json |
+            jq -e 'any(.[]; .name == "MASK_ADMIN_SECRET") and any(.[]; .name == "MASK_ADMIN_PASSWORD")' >/dev/null
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -96,4 +112,9 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          MASK_ADMIN_PASSWORD: ${{ secrets.MASK_ADMIN_PASSWORD }}
+      - name: Verify the live page and access controls
+        run: node scripts/mask-smoke.mjs
+        env:
+          MASK_SMOKE_HOST: ${{ steps.preview.outputs.worker_host || 'mask.tazeliyawiki.com' }}
           MASK_ADMIN_PASSWORD: ${{ secrets.MASK_ADMIN_PASSWORD }}
