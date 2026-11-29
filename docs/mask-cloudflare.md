@@ -3,22 +3,23 @@
 “假面”独立运行在 Cloudflare Worker，公开地址保持为
 `https://mask.tazeliyawiki.com/mask`。主站仍由 GitHub Pages 发布，不需要迁移。
 
-## 一次性准备
+## 首次部署与域名切换
 
 1. 在 Cloudflare 创建一个名为 `tazeliya-mask` 的 D1 数据库。
 2. 记录数据库 ID，并在构建环境设置 `CLOUDFLARE_D1_DATABASE_ID`。
-3. 第一次部署前，按顺序把 `drizzle/` 中的 SQL 应用到新 D1。
-4. 把旧站的六张 `mask_*` 表迁移到新 D1。迁移后核对每张表的行数。
-5. 为 Worker 设置两个 Secret：
-   - `MASK_ADMIN_PASSWORD`：至少 12 位，建议使用密码管理器生成 20 位以上口令。
-   - `MASK_ADMIN_SECRET`：至少 32 位的独立随机值，不能与管理员口令相同。
-6. 构建并部署。设置了 `CLOUDFLARE_D1_DATABASE_ID` 时，构建产物会使用
-   Worker 名称 `tazeliya-mask`，并声明 `mask.tazeliyawiki.com` 自定义域名。
+3. 按顺序把 `drizzle/` 中的 SQL 应用到新 D1。导入旧站的 `mask_*` 表并核对行数。通过私有环境传输数据，保留旧库作为回滚来源。
+4. 首次部署使用 `workers.dev` 地址。部署后在 Cloudflare 为 Worker 设置两个 Secret。
+   - `MASK_ADMIN_PASSWORD` 至少 12 位，建议由密码管理器生成 20 位以上的口令。
+   - `MASK_ADMIN_SECRET` 使用至少 32 位的独立随机值。
+5. 在 `workers.dev` 地址验证 `/mask`、管理员登录以及 D1 读写。切换前核对旧站是否有新增记录，并同步最新数据。
+6. 在 Cloudflare 中确认 `tazeliyawiki.com` 区域可以绑定 Worker 自定义域名，记录 `mask` 的现有 DNS 值用于回滚。现有 CNAME 若与自定义域名冲突，在切换窗口内处理该条记录。
+7. 将 `CLOUDFLARE_MASK_ATTACH_DOMAIN` 设为 `true`，重新构建并部署。部署会绑定 `mask.tazeliyawiki.com` 并关闭临时地址。验证正式地址的页面、发言和大陆网络访问后，再停用旧站绑定。
 
 示例命令（不要把真实 Secret 写入仓库或命令历史）：
 
 ```bash
-CLOUDFLARE_D1_DATABASE_ID=<database-id> pnpm build
+export CLOUDFLARE_D1_DATABASE_ID='替换为数据库 UUID'
+CLOUDFLARE_MASK_ATTACH_DOMAIN=false pnpm build
 pnpm exec wrangler d1 execute DB --remote --config dist/server/wrangler.json --file drizzle/0000_real_surge.sql
 pnpm exec wrangler d1 execute DB --remote --config dist/server/wrangler.json --file drizzle/0001_wandering_drax.sql
 pnpm exec wrangler d1 execute DB --remote --config dist/server/wrangler.json --file drizzle/0002_young_spirit.sql
@@ -27,8 +28,7 @@ pnpm exec wrangler secret put MASK_ADMIN_PASSWORD --config dist/server/wrangler.
 pnpm exec wrangler secret put MASK_ADMIN_SECRET --config dist/server/wrangler.json
 ```
 
-迁移与验证完成前，不要删除 ChatGPT Sites 中的旧数据库。切换自定义域名后，先验证
-成员申请、后台审核、主题、发言、引用、导出和移动网络访问，再停用旧站绑定。
+使用 GitHub Actions 时，将 `CLOUDFLARE_API_TOKEN` 和 `CLOUDFLARE_ACCOUNT_ID` 存入仓库的 Actions Secrets，数据库 UUID 存入 Actions Variables 的 `CLOUDFLARE_D1_DATABASE_ID`。完成首次上线验证后，将 `CLOUDFLARE_MASK_ATTACH_DOMAIN=true` 存入 Actions Variables，再运行部署工作流。正式切换后的后续部署沿用这个变量。
 
 ## 请求额度优化
 
